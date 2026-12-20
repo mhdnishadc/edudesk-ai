@@ -25,5 +25,5 @@ datastore to secure, back up and keep consistent with tenant data.
 - \+ Measurable: the eval compares `hybrid`, `vector` and `fts` modes on the golden set.
 - − HNSW with a `tenant_id` filter post-filters candidates. With many tenants, use pgvector ≥ 0.8
   iterative scans, or partition / partial indexes per large tenant.
-- − The `english` FTS config does not stem Arabic. Multilingual recall relies on the embeddings;
+- − The `english` FTS config does not stem Hindi, Malayalam or Tamil. Multilingual recall relies on the embeddings;
   a per-language `regconfig` column is a possible follow-up.

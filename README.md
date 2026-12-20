@@ -91,7 +91,7 @@ sequenceDiagram
 | **MCP server** exposing the read-only tools to Claude Desktop / Claude Code, bound to one tenant | [`mcp_server.py`](src/edudesk/mcp_server.py) |
 | **Notifications**: reply email (SMTP or console), Slack alerts for approvals, hand-offs, escalations and critical tickets | [`notifications/`](src/edudesk/modules/notifications) |
 | **Observability**: structured JSON logs with request/job ids, cost and latency per agent run, Langfuse traces | [`observability/`](src/edudesk/modules/observability) |
-| **Evals as code**: 46 golden tickets (EN/AR/HI/ML, injection probes), retrieval suite and end-to-end agent suite, gated in CI | [`evals/`](src/edudesk/modules/evals), [`evals/golden/`](evals/golden) |
+| **Evals as code**: 46 golden tickets (English, Hindi, Malayalam, Tamil; injection probes), retrieval suite and end-to-end agent suite, gated in CI | [`evals/`](src/edudesk/modules/evals), [`evals/golden/`](evals/golden) |
 | **Operations console** (React + TypeScript): dashboard, tickets, approvals, new ticket, knowledge base, evals, system | [`frontend/`](frontend) |
 
 ## Architecture: a modular monolith

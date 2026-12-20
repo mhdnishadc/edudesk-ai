@@ -8,8 +8,8 @@ such as "routing accuracy 91%" needs a fixed dataset and a reproducible run.
 
 ## Decision
 - The golden tickets live in `evals/golden/tickets.jsonl` in git: reviewable in PRs and versioned
-  with the code. There are 46 cases across billing, technical and general; English, Arabic, Hindi
-  and Malayalam; and prompt-injection and cross-tenant probes.
+  with the code. There are 46 cases across billing, technical and general; English, Hindi,
+  Malayalam and Tamil; and prompt-injection and cross-tenant probes.
 - A Pydantic schema validates each case: known tool names only, and `requires_approval` is true
   if and only if a side-effecting tool is expected.
 - Cases sync into `eval_cases`. Each suite run writes `eval_results` with `run_id`, git SHA and
