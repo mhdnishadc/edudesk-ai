@@ -19,5 +19,5 @@ trust boundary: agents may only reach business data through its tool contracts.
 - \+ Clear seams: `knowledge` could become a retrieval service by replacing calls with HTTP.
 - − Discipline is enforced by convention and review, not by the network. (Next step: an
   import-linter contract in CI.)
-- Scaling is per process type (API, Celery worker, MCP server) rather than per module, which is
+- Scaling is per process type (API, background worker, MCP server) rather than per module, which is
   what matters here: throughput is bound by LLM-provider rate limits, not CPU.
