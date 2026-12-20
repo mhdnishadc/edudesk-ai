@@ -42,7 +42,9 @@ class _Seed:
     grade: int
     guardian: str
     email: str
-    lines: list[tuple[str, str, str, float]]  # code, description, amount, vat_rate
+    # code, description, amount in INR, gst_rate. School education services (tuition,
+    # school-run student transport, late fees) are GST-exempt in India, so it is 0.
+    lines: list[tuple[str, str, str, float]]
     payments: list[_Pay] = field(default_factory=list)
     uses_transport: bool = False
     family: str | None = None
@@ -58,17 +60,17 @@ _STUDENTS = [
         4,
         "Priya Sharma",
         "priya.sharma@example.com",
-        [("TUITION", TUITION, "9000.00", 0)],
-        [_Pay("PG-88412", "9000.00", "upi", reconciled=False, days_ago=1)],
+        [("TUITION", TUITION, "45000.00", 0)],
+        [_Pay("PG-88412", "45000.00", "upi", reconciled=False, days_ago=1)],
     ),
     _Seed(
         "GA-1840",
-        "Fatima Al Mansoori",
+        "Fatima Shaikh",
         7,
-        "Mariam Al Mansoori",
-        "mariam.am@example.com",
-        [("TUITION", TUITION, "9500.00", 0)],
-        [_Pay("PG-77120", "9500.00", days_ago=3), _Pay("PG-77131", "9500.00", days_ago=3)],
+        "Mariam Shaikh",
+        "mariam.shaikh@example.com",
+        [("TUITION", TUITION, "47500.00", 0)],
+        [_Pay("PG-77120", "47500.00", days_ago=3), _Pay("PG-77131", "47500.00", days_ago=3)],
     ),
     _Seed(
         "GA-3012",
@@ -76,8 +78,8 @@ _STUDENTS = [
         5,
         "Imran Khan",
         "imran.khan@example.com",
-        [("TUITION", TUITION, "8500.00", 0), ("TRANSPORT", "School bus", "1200.00", 0.05)],
-        [_Pay("PG-30120", "9700.00", days_ago=12)],
+        [("TUITION", TUITION, "42500.00", 0), ("TRANSPORT", "School bus", "6000.00", 0)],
+        [_Pay("PG-30120", "48500.00", days_ago=12)],
     ),
     _Seed(
         "GA-4409",
@@ -85,8 +87,8 @@ _STUDENTS = [
         6,
         "Hassan Ali",
         "hassan.ali@example.com",
-        [("TUITION", TUITION, "7500.00", 0)],
-        [_Pay("PG-44090", "7500.00", days_ago=20)],
+        [("TUITION", TUITION, "37500.00", 0)],
+        [_Pay("PG-44090", "37500.00", days_ago=20)],
         family="F-44",
     ),
     _Seed(
@@ -95,7 +97,7 @@ _STUDENTS = [
         3,
         "Hassan Ali",
         "hassan.ali@example.com",
-        [("TUITION", TUITION, "7000.00", 0)],
+        [("TUITION", TUITION, "35000.00", 0)],
         family="F-44",
     ),
     _Seed(
@@ -104,18 +106,18 @@ _STUDENTS = [
         9,
         "Anil Nair",
         "anil.nair@example.com",
-        [("TUITION", TUITION, "10500.00", 0)],
-        [_Pay("PG-28750", "10500.00", "netbanking", days_ago=25)],
+        [("TUITION", TUITION, "52500.00", 0)],
+        [_Pay("PG-28750", "52500.00", "netbanking", days_ago=25)],
         absent_days=6,
     ),
     _Seed(
         "GA-5120",
-        "Layla Hassan",
+        "Zoya Qureshi",
         2,
-        "Huda Hassan",
-        "huda.hassan@example.com",
-        [("TUITION", TUITION, "6500.00", 0)],
-        [_Pay("PG-90210", "6500.00", reconciled=False, days_ago=1)],
+        "Huda Qureshi",
+        "huda.qureshi@example.com",
+        [("TUITION", TUITION, "32500.00", 0)],
+        [_Pay("PG-90210", "32500.00", reconciled=False, days_ago=1)],
     ),
     _Seed(
         "GA-6600",
@@ -123,8 +125,8 @@ _STUDENTS = [
         8,
         "Khalid Ahmed",
         "khalid.ahmed@example.com",
-        [("TRANSPORT", "School bus (monthly)", "350.00", 0.05)],
-        [_Pay("PG-66001", "350.00", days_ago=4), _Pay("PG-66014", "350.00", days_ago=4)],
+        [("TRANSPORT", "School bus (monthly)", "1800.00", 0)],
+        [_Pay("PG-66001", "1800.00", days_ago=4), _Pay("PG-66014", "1800.00", days_ago=4)],
         uses_transport=True,
         term="2026-27 December transport",
     ),
@@ -134,8 +136,8 @@ _STUDENTS = [
         3,
         "Rahul Gupta",
         "rahul.gupta@example.com",
-        [("TUITION", TUITION, "6800.00", 0)],
-        [_Pay("PG-55120", "6800.00", "upi", reconciled=False, days_ago=1)],
+        [("TUITION", TUITION, "34000.00", 0)],
+        [_Pay("PG-55120", "34000.00", "upi", reconciled=False, days_ago=1)],
     ),
     _Seed(
         "GA-7001",
@@ -143,8 +145,8 @@ _STUDENTS = [
         10,
         "Grace Thomas",
         "grace.thomas@example.com",
-        [("TUITION", TUITION, "11000.00", 0), ("LATE_FEE", "Late payment fee", "150.00", 0)],
-        [_Pay("PG-70011", "11150.00", days_ago=6)],
+        [("TUITION", TUITION, "55000.00", 0), ("LATE_FEE", "Late payment fee", "500.00", 0)],
+        [_Pay("PG-70011", "55500.00", days_ago=6)],
     ),
 ]
 
@@ -191,8 +193,8 @@ def seed_demo_school(session: Session, tenant: TenantContext, *, today: date | N
             term=spec.term,
             due_date=today - timedelta(days=7),
             lines=[
-                {"code": c, "description": d, "amount": a, "vat_rate": v}
-                for c, d, a, v in spec.lines
+                {"code": c, "description": d, "amount": a, "gst_rate": g}
+                for c, d, a, g in spec.lines
             ],
             total=Decimal(0),
             status="pending",

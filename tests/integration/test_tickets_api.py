@@ -62,7 +62,7 @@ def test_approval_flow_over_http(client: TestClient, live_tenant) -> None:  # ty
         json={
             "subject": "Wrong transport fee charged",
             "body": "My child GA-3012 does not use the school bus but the invoice includes a "
-            "transport fee of 1,200 AED. Please remove it and refund since I already paid.",
+            "transport fee of ₹6,000. Please remove it and refund since I already paid.",
         },
     )
     tid = r.json()["ticket"]["id"]

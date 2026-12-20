@@ -96,7 +96,8 @@ class Settings(BaseSettings):
     max_agent_steps: int = 12
     max_ticket_cost_usd: float = 0.50
     max_refund_amount: float = Field(
-        default=10_000, description="Refunds above this are rejected outright, approval or not"
+        default=50_000,
+        description="Refunds above this (in INR) are rejected outright, approval or not",
     )
 
     # Background worker (Postgres-backed job queue)

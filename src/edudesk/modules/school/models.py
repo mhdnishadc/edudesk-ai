@@ -91,9 +91,9 @@ class FeeInvoice(UUIDPk, TenantScoped, Timestamped, Base):
     )
     invoice_no: Mapped[str] = mapped_column(String(32), nullable=False)
     term: Mapped[str] = mapped_column(String(32), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), server_default="AED", nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), server_default="INR", nullable=False)
     due_date: Mapped[date] = mapped_column(Date, nullable=False)
-    # [{"code": "TUITION", "description": "...", "amount": "9000.00", "vat_rate": 0}]
+    # [{"code": "TUITION", "description": "...", "amount": "45000.00", "gst_rate": 0}]
     lines: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
     total: Mapped[Decimal] = mapped_column(Money, nullable=False)
     amount_paid: Mapped[Decimal] = mapped_column(Money, server_default="0", nullable=False)

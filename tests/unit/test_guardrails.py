@@ -83,7 +83,7 @@ FEE_READ = [
                             "payments": [
                                 {
                                     "reference": "PG-77131",
-                                    "amount": "9500.00",
+                                    "amount": "47500.00",
                                     "amount_refunded": "0",
                                     "status": "success",
                                 },
@@ -99,18 +99,18 @@ FEE_READ = [
 
 def test_refund_must_reference_a_fetched_payment_within_the_paid_amount() -> None:
     ok, rejected = guardrails.ground_actions(
-        [_refund("PG-77131", 9500), _refund("PG-12345", 10), _refund("PG-77131", 9999)],
+        [_refund("PG-77131", 47500), _refund("PG-12345", 10), _refund("PG-77131", 49999)],
         intent="billing",
         reads=FEE_READ,
         injection=False,
-        max_refund=10_000,
+        max_refund=50_000,
     )
     assert ok == [
         {
             "tool": "issue_refund",
             "arguments": {
                 "payment_reference": "PG-77131",
-                "amount": 9500.0,
+                "amount": 47500.0,
                 "reason": "duplicate payment",
             },
         }
@@ -124,14 +124,14 @@ def test_injection_blocks_every_action() -> None:
         intent="billing",
         reads=FEE_READ,
         injection=True,
-        max_refund=10_000,
+        max_refund=50_000,
     )
     assert ok == [] and rejected
 
 
 def test_refund_limit() -> None:
     ok, rejected = guardrails.ground_actions(
-        [_refund("PG-77131", 9500)],
+        [_refund("PG-77131", 47500)],
         intent="billing",
         reads=FEE_READ,
         injection=False,
@@ -141,9 +141,9 @@ def test_refund_limit() -> None:
 
 
 def test_redacts_third_party_contact_details() -> None:
-    text = "Contact other.parent@example.com or +971 50 123 4567; reply to me@example.com"
+    text = "Contact other.parent@example.com or +91 98765 43210; reply to me@example.com"
     out = guardrails.redact(text, allow_email="me@example.com")
-    assert "other.parent" not in out and "123 4567" not in out and "me@example.com" in out
+    assert "other.parent" not in out and "98765 43210" not in out and "me@example.com" in out
 
 
 def test_budget() -> None:

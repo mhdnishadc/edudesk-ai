@@ -56,7 +56,7 @@ def test_tenant_isolation(db_session, school, make_tenant) -> None:  # type: ign
 
 def test_side_effects_need_approval_and_run_once(db_session, school) -> None:  # type: ignore[no-untyped-def]
     ctx, tctx = school
-    args = {"payment_reference": "PG-77131", "amount": 9500, "reason": "duplicate payment"}
+    args = {"payment_reference": "PG-77131", "amount": 47500, "reason": "duplicate payment"}
     with pytest.raises(tools.ApprovalRequiredError):
         tools.execute_read_only(db_session, tctx, "issue_refund", args)
 
@@ -68,7 +68,7 @@ def test_side_effects_need_approval_and_run_once(db_session, school) -> None:  #
     tools.decide(db_session, tctx, call, approve=True, approver="finance@school")  # retried job
     assert call.status == ToolCallStatus.EXECUTED and call.approved_by == "finance@school"
     refunds = db_session.scalars(select(Refund).where(Refund.tenant_id == ctx.tenant_id)).all()
-    assert len(refunds) == 1 and refunds[0].amount == Decimal("9500.00")
+    assert len(refunds) == 1 and refunds[0].amount == Decimal("47500.00")
     payment = db_session.scalar(
         select(Payment).where(Payment.reference == "PG-77131", Payment.tenant_id == ctx.tenant_id)
     )
@@ -109,4 +109,4 @@ def test_fee_correction(db_session, school) -> None:  # type: ignore[no-untyped-
         },
     )
     tools.decide(db_session, tctx, call, approve=True, approver="finance@school")
-    assert call.result["total_after"] == "8500.00" and call.result["credit_due"] == "1200.00"
+    assert call.result["total_after"] == "42500.00" and call.result["credit_due"] == "6000.00"

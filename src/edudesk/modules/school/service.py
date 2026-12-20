@@ -352,7 +352,7 @@ def update_fee_record(
                 "code": f"CONCESSION_{code}",
                 "description": f"{percent:g}% concession on {code.lower()}",
                 "amount": str(discount),
-                "vat_rate": 0,
+                "gst_rate": 0,
             }
         )
         change["added"] = lines[-1]
