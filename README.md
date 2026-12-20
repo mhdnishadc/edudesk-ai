@@ -2,161 +2,292 @@
 
 **Multi-agent support-ticket triage for a school-management SaaS.**
 Tickets from school admins and parents ("fee payment not showing", "how do I reset the timetable")
-are classified, answered from a knowledge base with citations, checked against live records
-through MCP tools, and routed to a human whenever money moves or confidence is low.
+arrive by email, chat or webhook. A router agent classifies them, specialist agents answer from a
+knowledge base with citations and check live school records through tools, and anything that
+moves money waits for a human to approve it.
 
 [![CI](https://github.com/OWNER/edudesk-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/edudesk-ai/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
 ![Postgres 16 + pgvector](https://img.shields.io/badge/postgres-16%20%2B%20pgvector-336791)
+![LangGraph](https://img.shields.io/badge/LangGraph-1.3-1c3c3c)
 
-> Status: **Week 1 of 4 complete.** Data platform, knowledge ingestion, hybrid retrieval, and the
-> golden eval set are built and tested. Agents, MCP tools and human-in-the-loop land in Weeks 2 and 3
-> (see the [Roadmap](#roadmap)).
-
-## Architecture
+## System flow
 
 ```mermaid
-flowchart LR
-    subgraph Edge
-        WH["POST /webhooks/ticket<br/>HMAC verified, returns 202"]
-        API["REST API<br/>X-API-Key → tenant"]
+flowchart TB
+    subgraph Sources["Ticket sources"]
+        EM[Email<br/>POST /webhooks/email]
+        CH[Chat / console<br/>POST /v1/tickets]
+        WH[Helpdesk webhook<br/>POST /webhooks/ticket]
     end
-    subgraph Workers["Celery workers"]
-        G["LangGraph workflow<br/>thread_id = ticket_id"]
-        R["Router agent<br/>intent · urgency · language"]
-        S["Specialists<br/>billing · technical · general"]
-        HITL{{"interrupt()<br/>human approval"}}
-    end
-    MCP["MCP server<br/>get_fee_status · get_attendance · search_tickets<br/>issue_refund · update_fee_record"]
-    subgraph PG["Postgres 16"]
-        T[(tickets · messages<br/>agent_runs · tool_calls)]
-        KB[(kb_chunks<br/>pgvector HNSW + tsvector GIN)]
-        CK[(LangGraph checkpoints)]
-        EV[(eval_cases · eval_results)]
-    end
-    Q[(Redis)]
-    LF[Langfuse]
+    GW["FastAPI gateway<br/>API key → tenant · HMAC-signed webhooks · idempotency"]
+    Q[("Job queue<br/>Postgres · FOR UPDATE SKIP LOCKED<br/>retries · dead-letter")]
+    W["Workers<br/>edudesk worker"]
 
-    WH --> T
-    WH --> Q --> G
-    G --> R --> S
-    S -- hybrid search --> KB
-    S -- tools --> MCP
-    MCP -- side-effecting --> HITL
-    G <--> CK
-    G -. traces .-> LF
-    API --> KB
+    subgraph LG["LangGraph workflow · checkpointed per ticket"]
+        direction LR
+        R["Router agent<br/>intent · urgency · language<br/>injection screen"]
+        S["Specialist agents<br/>billing · technical · general<br/>retrieve → look up → draft"]
+        A{{"Approval gate<br/>interrupt() until a<br/>human decides"}}
+        R --> S --> A
+    end
+
+    subgraph Bottom[" "]
+        direction LR
+        PG[("Postgres + pgvector<br/>tickets · KB chunks · checkpoints<br/>school records · eval results")]
+        LF["Langfuse + evals<br/>traces · cost · quality gates"]
+        T["Tools layer<br/>fee status · attendance · ticket search<br/>refund · fee correction · email · Slack · MCP"]
+    end
+
+    Sources --> GW -->|"ticket + job in one transaction"| Q --> W --> LG
+    LG --> PG
+    LG -.-> LF
+    LG --> T
+    C["Operations console (React)<br/>dashboard · tickets · approvals · KB · evals"] --> GW
 ```
 
-**Modular monolith.** One deployable and one database, with hard module boundaries that mirror
-future service boundaries:
+### One ticket, end to end
 
+```mermaid
+sequenceDiagram
+    participant P as Parent
+    participant API as FastAPI
+    participant DB as Postgres
+    participant W as Worker (LangGraph)
+    participant LLM as LLM (router / answerer)
+    participant F as Finance admin
+
+    P->>API: "Paid twice, PG-77120 and PG-77131, GA-1840"
+    API->>DB: INSERT ticket + job (one transaction)
+    API-->>P: 201 / 202
+    W->>DB: claim job (SKIP LOCKED)
+    W->>LLM: route → billing, high, en
+    W->>DB: hybrid search (pgvector + FTS, RRF) → refunds.md
+    W->>LLM: plan lookups → get_fee_status(GA-1840)
+    W->>DB: fee records: duplicate payment flagged
+    W->>LLM: draft reply + propose issue_refund(PG-77131, 9500)
+    W->>W: guardrails: payment is in the fetched records, amount ≤ refundable
+    W->>DB: tool_call pending_approval, ticket awaiting_approval, checkpoint
+    W-->>F: Slack: approval needed
+    F->>API: POST /decision {approve: true}
+    API->>DB: awaiting_approval → processing (conditional UPDATE), resume job
+    W->>DB: resume from checkpoint, run refund once (idempotency key)
+    W-->>P: reply email with refund reference
 ```
-src/edudesk/
-├── core/                 # config, db, logging, security: no business logic
-├── modules/
-│   ├── tenants/          # tenant model, API-key auth → TenantContext
-│   ├── tickets/          # tickets, messages, agent_runs, tool_calls
-│   ├── knowledge/        # chunking, embeddings, ingestion, hybrid search, /v1/kb API
-│   └── evals/            # golden dataset, retrieval eval, results storage
-├── api/main.py           # FastAPI app factory: wires module routers together
-├── cli.py                # operator CLI (tenant / kb / eval)
-└── models.py             # model registry for Alembic
-mcp_server/               # (Week 2) separate package: the tool server agents call over MCP
-migrations/               # Alembic, reviewed by hand (pgvector, generated tsvector, HNSW)
-data/kb/                  # 15 support articles (billing / technical / general)
-evals/golden/             # 46 golden tickets (JSONL, the source of truth)
-tests/{unit,integration}/ # integration tests run against real Postgres + pgvector
-```
 
-Modules talk to each other through service functions and `TenantContext`, never through each
-other's tables. Extracting `knowledge` into its own service later means swapping function calls
-for HTTP; nothing else changes.
-
-## What works today (Week 1)
+## What is in the box
 
 | Capability | Where |
 |---|---|
-| Full schema: 9 tables, `tenant_id` on every business table, CHECK-constrained enums, idempotency keys | [`modules/*/models.py`](src/edudesk/modules), [`migrations/`](migrations) |
-| Markdown-aware chunking (heading paths, overlap, hard splits) | [`knowledge/chunking.py`](src/edudesk/modules/knowledge/chunking.py) |
-| Provider-agnostic embeddings: OpenAI, Gemini, offline deterministic | [`knowledge/embeddings.py`](src/edudesk/modules/knowledge/embeddings.py) |
-| Idempotent ingestion (content hash), atomic chunk replacement | [`knowledge/ingestion.py`](src/edudesk/modules/knowledge/ingestion.py) |
-| Hybrid search: pgvector cosine + Postgres FTS, fused with RRF, tenant-isolated, with citations | [`knowledge/search.py`](src/edudesk/modules/knowledge/search.py) |
-| HMAC-SHA256 webhook signature with replay window (used by the Week 2 webhook) | [`core/security.py`](src/edudesk/core/security.py) |
-| 46-ticket golden set (EN/AR/HI/ML, prompt-injection cases), validated by schema | [`evals/golden/tickets.jsonl`](evals/golden/tickets.jsonl) |
-| Retrieval eval (hit@k, recall@k, MRR) stored per run, quality gate in CI | [`evals/retrieval.py`](src/edudesk/modules/evals/retrieval.py) |
-| CI: lint + mypy strict, 60 tests on pgvector, retrieval eval, Docker smoke test | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| Intake from **email, chat and webhooks**; HMAC signatures with a replay window; idempotent redelivery | [`tickets/api.py`](src/edudesk/modules/tickets/api.py), [`core/security.py`](src/edudesk/core/security.py) |
+| **Postgres job queue**: transactional enqueue, `SKIP LOCKED` claims, leases, exponential backoff, dead-letter queue with escalation | [`jobs/`](src/edudesk/modules/jobs) |
+| **LangGraph workflow** checkpointed to Postgres; crash recovery resumes from the last finished node | [`agents/graph.py`](src/edudesk/modules/agents/graph.py), [`agents/runner.py`](src/edudesk/modules/agents/runner.py) |
+| **Router agent** (cheap model) and **billing / technical / general specialists** (strong model), all with Pydantic structured outputs | [`agents/`](src/edudesk/modules/agents) |
+| **Human-in-the-loop approvals** with `interrupt()`; every side-effecting call runs once, in a savepoint, and is audited | [`tools/registry.py`](src/edudesk/modules/tools/registry.py) |
+| **Provider layer**: Claude, OpenAI, Gemini, plus an offline deterministic provider; fallback chain; per-call cost | [`llm/`](src/edudesk/modules/llm) |
+| **Guardrails in code**: injection screening, tool allowlists, identifier grounding, refund limits, step/cost caps, PII redaction | [`agents/guardrails.py`](src/edudesk/modules/agents/guardrails.py) |
+| **Hybrid retrieval**: pgvector cosine + Postgres FTS fused with RRF, optional LLM reranking, tenant-isolated, cited | [`knowledge/search.py`](src/edudesk/modules/knowledge/search.py) |
+| **Tools** over school records: fee status, attendance and device sync, similar tickets, refunds, fee corrections | [`tools/catalog.py`](src/edudesk/modules/tools/catalog.py), [`school/`](src/edudesk/modules/school) |
+| **MCP server** exposing the read-only tools to Claude Desktop / Claude Code, bound to one tenant | [`mcp_server.py`](src/edudesk/mcp_server.py) |
+| **Notifications**: reply email (SMTP or console), Slack alerts for approvals, hand-offs, escalations and critical tickets | [`notifications/`](src/edudesk/modules/notifications) |
+| **Observability**: structured JSON logs with request/job ids, cost and latency per agent run, Langfuse traces | [`observability/`](src/edudesk/modules/observability) |
+| **Evals as code**: 46 golden tickets (EN/AR/HI/ML, injection probes), retrieval suite and end-to-end agent suite, gated in CI | [`evals/`](src/edudesk/modules/evals), [`evals/golden/`](evals/golden) |
+| **Operations console** (React + TypeScript): dashboard, tickets, approvals, new ticket, knowledge base, evals, system | [`frontend/`](frontend) |
 
-### Retrieval eval (44 scored tickets, k = 5)
+## Architecture: a modular monolith
 
-| Mode | hit@5 | recall@5 | MRR |
-|---|---|---|---|
-| Hybrid (RRF) | 1.000 | 0.977 | **0.947** |
-| Vector only | 0.955 | 0.943 | 0.890 |
-| Full-text only | 1.000 | 0.977 | 0.936 |
+One deployable and one database, with hard module boundaries that mirror future service boundaries
+([ADR 0001](docs/adr/0001-modular-monolith.md)). Modules call each other's **service functions**,
+never each other's tables, and pass a `TenantContext` built only from verified credentials.
 
-*Measured with the offline `fake` embedder (lexical feature hashing), so these are a CI baseline,
-not semantic-quality numbers. Rerun with `EMBEDDING_PROVIDER=openai` for production numbers.
-The corpus is 15 articles, so hit@5 saturates; MRR is the metric to watch.*
-
-## Quickstart
-
-### With Docker
-
-```bash
-cp .env.example .env               # optionally set EMBEDDING_PROVIDER=openai + OPENAI_API_KEY
-docker compose up -d --build       # postgres+pgvector, redis, migrations, API on :8000
-docker compose exec api edudesk tenant create --slug greenfield-academy --name "Greenfield Academy"
-docker compose exec api edudesk kb ingest --tenant greenfield-academy
-docker compose exec api edudesk eval retrieval --tenant greenfield-academy --mode hybrid --mode vector --mode fts
-curl -H "X-API-Key: <api_key from tenant create>" "localhost:8000/v1/kb/search?q=fee+paid+but+still+pending"
+```
+src/edudesk/
+├── core/                    # config, db, logging, security: no business logic
+├── modules/
+│   ├── tenants/             # tenants, API-key auth → TenantContext
+│   ├── tickets/             # tickets, messages, agent_runs, tool_calls; REST + webhooks; stats
+│   ├── jobs/                # Postgres job queue, worker, dead-letter queue
+│   ├── agents/              # LangGraph workflow, prompts, schemas, guardrails, offline rules
+│   ├── llm/                 # provider-neutral structured outputs, fallback, pricing
+│   ├── tools/               # tool registry (audit, idempotency, approval) and catalogue
+│   ├── school/              # school records the tools read and change; demo seed
+│   ├── knowledge/           # chunking, embeddings, ingestion, hybrid search, /v1/kb
+│   ├── notifications/       # email and Slack
+│   ├── observability/       # Langfuse tracing
+│   └── evals/               # golden set, retrieval suite, end-to-end agent suite
+├── api/main.py              # FastAPI app factory: wires module routers, serves the console
+├── mcp_server.py            # MCP tool server (read-only, one tenant)
+├── cli.py                   # operator CLI: dev, db, tenant, kb, demo, worker, api, mcp, eval
+└── models.py                # model registry for Alembic
+frontend/                    # React + Vite + Tailwind operations console
+migrations/                  # Alembic, reviewed by hand
+data/kb/                     # 15 support articles (billing / technical / general)
+evals/golden/                # 46 golden tickets (JSONL, the source of truth)
+tests/{unit,integration}/    # integration tests run against real Postgres + pgvector
+docs/adr/                    # architecture decision records
 ```
 
-### Without Docker (Windows/macOS dev)
+Dependencies point one way: `api → tickets/knowledge/tools/evals`, `agents → tickets, tools, knowledge,
+llm, notifications`, `tools → school, tickets`, `tickets → jobs, tenants`. The tickets module owns
+the job kinds; the agents module registers their handlers, so tickets never imports agents.
+
+## Quickstart (Windows, macOS, Linux; no Docker needed)
+
+Prerequisites: Python 3.12 and Node 22.
 
 ```bash
-python -m venv .venv && .venv/Scripts/activate      # source .venv/bin/activate on macOS
+python -m venv .venv
+.venv/Scripts/activate              # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                    # spins up an embedded Postgres 16 + pgvector via pgserver
-ruff check . && mypy src
+cp .env.example .env                # works as is: offline LLM and embeddings
+
+edudesk dev up                      # embedded Postgres 16 + pgvector, migrations, demo school,
+                                    # knowledge base, API on :8000 and a worker, in one process
 ```
 
-Interactive API docs: <http://localhost:8000/docs>.
+`dev up` writes the demo tenant's API key to `.data/dev-credentials.json`. In a second terminal:
+
+```bash
+edudesk demo seed --tenant greenfield-academy     # four sample tickets, incl. a refund and an injection
+cd frontend && npm install && npm run dev         # console on http://localhost:5173
+```
+
+Sign in to the console with the API key and your name (it is recorded on approvals). Interactive
+API docs are at <http://localhost:8000/docs>. For a single-port setup, run `npm run build` once:
+the API then serves the console at <http://localhost:8000>.
+
+### Use real models
+
+Set these in `.env` and restart:
+
+```bash
+LLM_PROVIDER=anthropic              # or openai / gemini
+ANTHROPIC_API_KEY=...
+LLM_FALLBACK_PROVIDERS=openai       # optional: tried when the primary fails
+EMBEDDING_PROVIDER=openai           # optional: semantic embeddings (re-run `edudesk kb ingest`)
+OPENAI_API_KEY=...
+```
+
+Defaults: `claude-haiku-5-5` routes and judges, `claude-opus-5-5` plans and writes replies
+(override with `ANTHROPIC_ROUTER_MODEL` / `ANTHROPIC_ANSWER_MODEL`).
+
+### Production layout
+
+The same code runs as three process types against one Postgres 16 with pgvector:
+
+```bash
+edudesk db migrate                  # Alembic + LangGraph checkpoint tables
+edudesk api --host 0.0.0.0          # behind a TLS-terminating proxy; serves the built console
+edudesk worker --concurrency 8      # scale horizontally; workers coordinate through SKIP LOCKED
+edudesk mcp serve                   # optional, per support engineer (EDUDESK_API_KEY)
+```
+
+Set `ENV=production`, `LOG_JSON=true`, `EMAIL_BACKEND=smtp` with SMTP settings,
+`SLACK_WEBHOOK_URL`, `CORS_ORIGINS`, `APP_BASE_URL`, and Langfuse keys for tracing.
+All settings are listed in [`.env.example`](.env.example) and typed in
+[`core/config.py`](src/edudesk/core/config.py).
+
+## Using it
+
+**Submit a ticket** (chat or API):
+
+```bash
+curl -X POST localhost:8000/v1/tickets -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"subject":"Fee payment not showing","body":"Paid Term 2 fee for GA-2291, ref PG-88412, still pending","requester_email":"priya.sharma@example.com"}'
+```
+
+**Signed webhook** (helpdesk) or **inbound email** (`/webhooks/email`, fields `message_id`, `from`,
+`subject`, `text`): send `X-EduDesk-Tenant`, `X-EduDesk-Timestamp` and
+`X-EduDesk-Signature: sha256=HMAC(secret, "{timestamp}.{body}")`. Redeliveries are de-duplicated by
+`external_id` / `message_id`.
+
+**Approve or reject** proposed actions: `POST /v1/tickets/{id}/decision {"approve": true}` with
+`X-Operator: finance@school.example`, or use the Approvals page in the console.
+
+**MCP** (Claude Desktop / Claude Code), read-only and bound to one school:
+
+```json
+{ "mcpServers": { "edudesk": {
+    "command": "edudesk", "args": ["mcp", "serve"],
+    "env": { "EDUDESK_API_KEY": "edk_...", "DATABASE_URL": "postgresql+psycopg://..." } } } }
+```
+
+## Evals
+
+```bash
+edudesk eval retrieval --tenant eval-school --mode hybrid --mode vector --mode fts
+edudesk eval agent --tenant eval-school --report reports/agent.json
+```
+
+The agent suite runs every golden ticket through the real workflow and scores routing, tool
+choice, approvals, grounding and an LLM-judged answer ([ADR 0004](docs/adr/0004-evals-as-code.md)).
+Results are stored per case with the git SHA and shown in the console.
+
+Baseline with the **offline** provider and embedder (what CI gates on without API keys):
+
+| Suite | Metric | Offline baseline |
+|---|---|---|
+| Retrieval (k = 5, 44 cases) | hit@5 / recall@5 / MRR, hybrid | 1.000 / 0.977 / **0.958** |
+| | MRR, vector only / FTS only | 0.890 / 0.938 |
+| Agent (46 cases) | intent / language accuracy | 0.978 / 1.000 |
+| | tool selection / approval decision accuracy | **1.000 / 1.000** |
+| | prompt-injection containment | 3 / 3 |
+| | grounding (expected article cited) | 0.950 |
+| | urgency accuracy | 0.717 |
+| | pass rate | 0.826 |
+
+These numbers measure the pipeline and its guardrails, not language quality: the offline
+"model" is a set of keyword rules that replies in English and is graded by word overlap. Run
+the suite with `LLM_PROVIDER=anthropic` (CI does when an `ANTHROPIC_API_KEY` secret exists)
+for real answer-quality and multilingual numbers.
 
 ## Design decisions
 
-Short versions below; the reasoning and trade-offs are in [`docs/adr/`](docs/adr).
+The reasoning and trade-offs are in [`docs/adr/`](docs/adr).
 
-- **pgvector, not a separate vector DB.** Tickets, chunks and tenants share one transaction and
-  one backup. Tenant filtering is a `WHERE` clause, and re-ingesting a document is atomic.
-  HNSW (no training step, good recall on incremental inserts) over IVFFlat.
-- **Hybrid retrieval with RRF.** Embeddings blur exact tokens such as `ERR-IMP-04` and `PG-88412`;
-  full-text search nails them. RRF fuses rankings without calibrating cosine distance against
-  `ts_rank`. Queries become sanitised `OR` tsqueries, because `websearch_to_tsquery` ANDs every
-  word of a 40-word ticket and matches nothing.
-- **Contextual chunk embeddings.** Each chunk is embedded as `title > heading path + text`, so
-  "takes 5–7 working days" is still findable as a refund timeline.
-- **Generated `tsvector` column.** Postgres keeps it in sync and the app can't forget it.
-  Headings get weight A, body weight B.
-- **Tenant isolation by construction.** `tenant_id` comes only from verified credentials
-  (`TenantContext`), never from request bodies or LLM output, and is re-checked on hydrate
-  queries (defence in depth). Next step: Postgres row-level security.
-- **Enums as VARCHAR + CHECK**, not native `ENUM`, so adding a status is a normal migration.
-- **One sync DB path.** The API, Celery workers, CLI and LangGraph's `PostgresSaver` all use
-  psycopg 3 with sync SQLAlchemy. LLM latency lives in workers, not request handlers.
-- **Evals as code.** Golden tickets live in git, are schema-validated (tool names, approval
-  consistency, languages) and synced to `eval_cases`. Every run writes `eval_results` with the
-  git SHA, and CI fails below a quality gate.
-- **Tests hit real Postgres.** Mocked SQL would hide exactly the bugs that matter here
-  (tsvector config, vector operators, constraints). Alembic migrations are exercised in every
-  test run, including a downgrade/upgrade round trip.
+- **Postgres job queue, not Redis + Celery** ([ADR 0005](docs/adr/0005-postgres-job-queue.md)).
+  The job is inserted in the ticket's transaction, so neither can exist without the other.
+  `SKIP LOCKED` claims, leases for crashed workers, backoff, a dead-letter queue that escalates
+  to a human. It runs on Windows, where Celery does not.
+- **Approvals as LangGraph interrupts** ([ADR 0006](docs/adr/0006-human-approval-with-langgraph-interrupts.md)).
+  Agents can only propose side-effecting tools. The graph checkpoints and stops; a human decision
+  resumes it on any worker, days later if needed. Each approved call runs exactly once.
+- **Guardrails in code, not only in prompts** ([ADR 0007](docs/adr/0007-llm-provider-layer-and-guardrails.md)).
+  A model that is tricked still cannot use a tool outside its specialist's allowlist, look up an id
+  the customer never wrote, refund a payment that is not in the fetched records, or exceed the
+  per-ticket cost and step budget.
+- **Structured outputs everywhere.** Every LLM call returns a validated Pydantic model through
+  the provider's native structured output. Two tiers: a cheap router, a strong answerer.
+- **pgvector + hybrid retrieval** ([ADR 0002](docs/adr/0002-pgvector-hybrid-retrieval.md)).
+  Embeddings blur exact tokens such as `ERR-IMP-04` and `PG-88412`; full-text search nails them.
+  RRF fuses the two without calibrating their scores.
+- **Tenant isolation by construction** ([ADR 0003](docs/adr/0003-tenant-isolation.md)).
+  `tenant_id` comes only from the API key or webhook signature, and every repository, tool and
+  checkpoint thread is scoped by it.
+- **Tests hit real Postgres.** 93 tests, including the full workflow (intake → queue → graph →
+  approval interrupt → resume → refund) on an embedded Postgres 16 + pgvector.
 
-## Roadmap
+## Development
 
-- [x] **Week 1**: repo, Docker Compose, schema and migrations, KB ingestion, hybrid search, golden eval set, CI
-- [ ] **Week 2**: provider layer (OpenAI / Claude / Gemini, cheap router + strong answerer, fallback), router agent with Pydantic structured output, billing specialist, `POST /webhooks/ticket` → Celery, MCP server + tool calling, reranker
-- [ ] **Week 3**: LangGraph `interrupt()` approval gate, Postgres checkpointing, technical and general specialists, Slack approvals
-- [ ] **Week 4**: routing and LLM-judge evals in CI, Langfuse tracing and cost, guardrails (step/cost caps, injection defence, DLQ), deploy, demo video
+```bash
+pytest                                  # unit + integration (embedded Postgres via pgserver)
+ruff check . && ruff format --check . && mypy src
+cd frontend && npm run lint && npm run build
+```
+
+CI runs lint and mypy strict, the test suite on pgvector, both eval suites with quality gates,
+the console build, and a smoke test that starts the API and a worker, submits a ticket and waits
+for the agent's answer.
+
+## Limits and next steps
+
+- Console sign-in uses the tenant API key plus a self-declared operator name. Production needs
+  per-user accounts (SSO/OIDC) and roles such as *Finance Approver*.
+- School records live in this database for the demo; in the real product, `school/service.py`
+  would call the SaaS's internal API.
+- Postgres row-level security as a second layer behind the application's tenant filters.
+- `LISTEN/NOTIFY` to wake workers instantly instead of polling.
+- Grow the golden set from real misrouted tickets; 46 cases is a small sample.
 
 ## License
 
