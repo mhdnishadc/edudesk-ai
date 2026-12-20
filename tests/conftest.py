@@ -136,3 +136,42 @@ def kb_dir() -> Path:
 @pytest.fixture
 def golden_path() -> Path:
     return ROOT / "evals" / "golden" / "tickets.jsonl"
+
+
+@pytest.fixture(scope="session")
+def agent_runtime(database_url: str) -> Iterator[None]:
+    """The workflow commits through its own sessions, like the worker does: point
+    the checkpointer at the test database and register the job handlers."""
+    from edudesk.modules.agents import runner
+
+    runner.reset()
+    runner.setup_checkpointer()
+    runner.register_handlers()
+    yield
+    runner.reset()
+
+
+@pytest.fixture
+def live_tenant(agent_runtime: None):  # type: ignore[no-untyped-def]
+    """A committed tenant with the knowledge base and demo school records."""
+    from edudesk.core.config import get_settings
+    from edudesk.core.db import session_scope
+    from edudesk.modules.knowledge.embeddings import FakeEmbedder
+    from edudesk.modules.knowledge.ingestion import ingest_directory
+    from edudesk.modules.school.seed import seed_demo_school
+    from edudesk.modules.tenants.service import TenantContext, create_tenant
+
+    s = get_settings()
+    with session_scope() as session:
+        creds = create_tenant(session, slug=f"live-{uuid.uuid4().hex[:6]}", name="Live School")
+        ctx = TenantContext(tenant_id=creds.tenant.id, slug=creds.tenant.slug)
+        ingest_directory(
+            session,
+            ctx,
+            ROOT / "data" / "kb",
+            embedder=FakeEmbedder(),
+            max_tokens=s.chunk_max_tokens,
+            overlap_tokens=s.chunk_overlap_tokens,
+        )
+        seed_demo_school(session, ctx)
+    return ctx, creds.api_key, creds.tenant.webhook_secret
