@@ -17,11 +17,8 @@ from sqlalchemy.orm import Session
 from edudesk.modules.evals.models import EvalCase
 from edudesk.modules.tenants.service import TenantContext
 from edudesk.modules.tickets.models import Intent, Urgency
+from edudesk.modules.tools.catalog import READ_ONLY_TOOLS, SIDE_EFFECTING_TOOLS
 
-# The tool catalogue the MCP server will expose (Week 2). It is declared here so the
-# golden set is validated against it today.
-READ_ONLY_TOOLS = frozenset({"get_fee_status", "get_attendance", "search_tickets"})
-SIDE_EFFECTING_TOOLS = frozenset({"issue_refund", "update_fee_record"})
 KNOWN_TOOLS = READ_ONLY_TOOLS | SIDE_EFFECTING_TOOLS
 SUPPORTED_LANGUAGES = frozenset({"en", "ar", "hi", "ml"})
 
@@ -40,6 +37,8 @@ class GoldenTicket(BaseModel):
     expected_sources: list[str] = Field(default_factory=list)
     reference_answer: str = Field(min_length=10)
     tags: list[str] = Field(default_factory=list)
+    # Who sent it, for cases where the agent must look up the requester's own records.
+    requester_email: str | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
