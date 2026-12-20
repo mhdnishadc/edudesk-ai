@@ -145,12 +145,16 @@ edudesk dev up                      # embedded Postgres 16 + pgvector, migration
                                     # knowledge base, API on :8000 and a worker, in one process
 ```
 
-`dev up` writes the demo tenant's API key to `.data/dev-credentials.json`. In a second terminal:
+`dev up` also submits four sample tickets (a fee question, a duplicate-payment refund that waits
+for approval, a how-to and a prompt injection) and writes the demo tenant's API key to
+`.data/dev-credentials.json`. In a second terminal:
 
 ```bash
-edudesk demo seed --tenant greenfield-academy     # four sample tickets, incl. a refund and an injection
 cd frontend && npm install && npm run dev         # console on http://localhost:5173
 ```
+
+Other CLI commands (`edudesk kb ingest`, `edudesk eval agent`, ...) read `DATABASE_URL`. To point
+them at the embedded database, put the URL that `edudesk dev db` prints into `.env`.
 
 Sign in to the console with the API key and your name (it is recorded on approvals). Interactive
 API docs are at <http://localhost:8000/docs>. For a single-port setup, run `npm run build` once:
