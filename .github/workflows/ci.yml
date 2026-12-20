@@ -65,7 +65,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - run: pip install -e .
-      - run: alembic upgrade head
+      - run: edudesk db migrate
       - run: edudesk tenant create --slug eval-school --name "Eval School" > /dev/null
       - run: edudesk kb ingest --tenant eval-school
       - name: Retrieval eval (fails the build below the quality gate)
@@ -85,19 +85,96 @@ jobs:
         if: always()
         with: { name: retrieval-report, path: reports/ }
 
-  docker:
-    needs: lint
+  agent-eval:
+    needs: test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: edudesk, POSTGRES_PASSWORD: edudesk, POSTGRES_DB: edudesk }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U edudesk" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://edudesk:edudesk@localhost:5432/edudesk
+      # Real models when the repo has an ANTHROPIC_API_KEY secret, offline rules otherwise.
+      LLM_PROVIDER: ${{ secrets.ANTHROPIC_API_KEY != '' && 'anthropic' || 'fake' }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      EMBEDDING_PROVIDER: fake
+      LOG_LEVEL: WARNING
     steps:
       - uses: actions/checkout@v4
-      - name: Build and start the stack
-        run: docker compose up -d --build api
-      - name: Smoke test
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e .
+      - run: edudesk db migrate
+      - run: edudesk tenant create --slug eval-school --name "Eval School" > /dev/null
+      - run: edudesk kb ingest --tenant eval-school
+      - name: Agent eval (routing, tools, approvals, grounding, judged answers)
+        shell: bash
         run: |
-          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/healthz
-          curl -fsS http://localhost:8000/readyz
-      - name: Logs on failure
-        if: failure()
-        run: docker compose logs
-      - if: always()
-        run: docker compose down -v
+          edudesk eval agent --tenant eval-school \
+            --min-intent-accuracy 0.9 --min-approval-accuracy 1.0 --min-pass-rate 0.7 \
+            --report reports/agent.json | tee agent-summary.txt
+      - name: Job summary
+        if: always()
+        run: |
+          echo "### Agent eval (LLM: $LLM_PROVIDER)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat agent-summary.txt >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: agent-eval-report, path: reports/ }
+
+  smoke:
+    needs: [lint, frontend]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: edudesk, POSTGRES_PASSWORD: edudesk, POSTGRES_DB: edudesk }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U edudesk" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://edudesk:edudesk@localhost:5432/edudesk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - uses: actions/download-artifact@v4
+        with: { name: console, path: frontend/dist }
+      - run: pip install -e .
+      - run: edudesk db migrate
+      - name: Start API and worker, submit a ticket, wait for the agent's answer
+        shell: bash
+        run: |
+          edudesk api --port 8000 & edudesk worker &
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8000/readyz
+          KEY=$(edudesk tenant create --slug smoke --name Smoke | python -c "import json,sys;print(json.load(sys.stdin)['api_key'])")
+          edudesk kb ingest --tenant smoke > /dev/null
+          ID=$(curl -fsS -X POST localhost:8000/v1/tickets -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
+            -d '{"subject":"Reset timetable","body":"How do I reset the timetable for Term 2?"}' \
+            | python -c "import json,sys;print(json.load(sys.stdin)['ticket']['id'])")
+          for i in $(seq 30); do
+            STATUS=$(curl -fsS localhost:8000/v1/tickets/$ID -H "X-API-Key: $KEY" | python -c "import json,sys;print(json.load(sys.stdin)['ticket']['status'])")
+            [ "$STATUS" = resolved ] && break; sleep 1
+          done
+          test "$STATUS" = resolved
+          curl -fsS localhost:8000/ | grep -q '<div id="root">'
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with: { name: console, path: frontend/dist }
