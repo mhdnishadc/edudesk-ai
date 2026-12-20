@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  /* Chart roles (reference palette, light surface). */
+  --series-1: #257de0;
+  --grid: #e8e8e8;
+  --text-secondary: #666666;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+}
+
+body {
+  @apply bg-gray-50 text-gray-900 antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid #2370cd;
+  outline-offset: 2px;
+}
