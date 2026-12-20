@@ -174,8 +174,9 @@ class ToolCall(UUIDPk, TenantScoped, Timestamped, Base):
         ),
     )
 
-    ticket_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("tickets.id", ondelete="CASCADE"), index=True, nullable=False
+    # Null for ad-hoc calls made over MCP outside any ticket.
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), index=True
     )
     agent_run_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_runs.id", ondelete="SET NULL"), index=True
