@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict
 
 IntentLit = Literal["billing", "technical", "general"]
 UrgencyLit = Literal["low", "medium", "high", "critical"]
-LanguageLit = Literal["en", "ar", "hi", "ml", "other"]
+LanguageLit = Literal["en", "hi", "ml", "ta", "other"]
 ReadToolLit = Literal["get_fee_status", "get_attendance", "search_tickets"]
 WriteToolLit = Literal["issue_refund", "update_fee_record"]
 

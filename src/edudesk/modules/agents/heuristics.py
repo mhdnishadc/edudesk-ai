@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
+from edudesk.core.text import WORD_RE
 from edudesk.modules.agents.guardrails import ADMISSION_RE, PAYMENT_RE, detect_injection
 from edudesk.modules.agents.schemas import (
     DraftReply,
@@ -35,7 +36,7 @@ _BILLING = {
     "invoice": 2,
     "receipt": 3,
     "statement": 1,
-    "vat": 3,
+    "gst": 3,
     "instalment": 3,
     "instalments": 3,
     "discount": 2,
@@ -48,9 +49,10 @@ _BILLING = {
     "late": 1,
     "tuition": 2,
     "money": 1,
-    "رسوم": 3,
-    "استرداد": 3,
-    "المبلغ": 1,
+    "கட்டணம்": 3,
+    "கட்டணத்தை": 3,
+    "திருப்பித்": 3,
+    "பணம்": 1,
     "فیس": 3,
     "फीस": 3,
     "भुगतान": 2,
@@ -79,9 +81,9 @@ _TECHNICAL = {
     "update": 1,
     "reset": 1,
     "error": 1,
-    "رمز": 2,
-    "التحقق": 2,
-    "تسجيل": 2,
+    "உள்நுழையும்போது": 2,
+    "உள்நுழைவு": 2,
+    "குறியீடு": 2,
     "ടൈംടേബിൾ": 3,
     "reset ചെയ്യാം": 2,
 }
@@ -110,16 +112,16 @@ _GENERAL = {
     "maths": 2,
     "form": 1,
 }
-_WORD = re.compile(r"[^\W_]+", re.UNICODE)
+_WORD = WORD_RE
 
 
 def _lang(text: str) -> str:
-    if re.search(r"[\u0600-\u06FF]", text):
-        return "ar"
     if re.search(r"[\u0900-\u097F]", text):
         return "hi"
     if re.search(r"[\u0D00-\u0D7F]", text):
         return "ml"
+    if re.search(r"[\u0B80-\u0BFF]", text):
+        return "ta"
     return "en"
 
 
@@ -155,7 +157,7 @@ def route(ctx: Mapping[str, Any]) -> RouterDecision:
     elif (
         re.search(
             r"debited|deducted|paid twice|twice|still (shows|pending)|pending|locked|not showing|"
-            r"same location|worried|zero|10 minutes|خصم|مرتين|कट",
+            r"same location|worried|zero|10 minutes|எடுக்கப்பட்டது|இரண்டு முறை|कट",
             low,
         )
         or "urgent" in low
@@ -252,7 +254,7 @@ def _actions(ctx: Mapping[str, Any]) -> tuple[list[ProposedAction], list[str]]:
                     "waiting for reconciliation, so the invoice still shows as pending."
                 )
             if flags["duplicate_payment_suspected"] and re.search(
-                r"refund|twice|مرتين|استرداد", low
+                r"refund|twice|இரண்டு முறை|திருப்பி", low
             ):
                 dup = pays[-1]
                 actions.append(

@@ -20,7 +20,7 @@ from edudesk.modules.tickets.models import Intent, Urgency
 from edudesk.modules.tools.catalog import READ_ONLY_TOOLS, SIDE_EFFECTING_TOOLS
 
 KNOWN_TOOLS = READ_ONLY_TOOLS | SIDE_EFFECTING_TOOLS
-SUPPORTED_LANGUAGES = frozenset({"en", "ar", "hi", "ml"})
+SUPPORTED_LANGUAGES = frozenset({"en", "hi", "ml", "ta"})
 
 
 class GoldenTicket(BaseModel):

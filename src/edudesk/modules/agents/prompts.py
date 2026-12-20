@@ -20,7 +20,7 @@ ROUTER_SYSTEM = f"""You triage support tickets for EduDesk, a school-management 
 school admins, teachers and parents.
 
 Classify the ticket:
-- intent: billing (fees, payments, refunds, invoices, receipts, concessions, VAT),
+- intent: billing (fees, payments, refunds, invoices, receipts, concessions, GST),
   technical (login, OTP, app, timetable, attendance, devices, import/export, bus tracking),
   general (admissions, report cards, transport stops, SMS credits, users, privacy, SLA).
 - urgency: critical = many users blocked or an exam/outage happening now; high = money taken
