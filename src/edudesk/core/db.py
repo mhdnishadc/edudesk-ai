@@ -1,6 +1,6 @@
 """Database engine, session factory and declarative base.
 
-One synchronous SQLAlchemy engine (psycopg 3) is shared by the API, the Celery workers,
+One synchronous SQLAlchemy engine (psycopg 3) is shared by the API, the background workers,
 the CLI and the tests. FastAPI runs `def` endpoints in a threadpool, and the slow work
 (LLM calls) happens in workers, so a single sync code path is simpler than keeping
 async and sync repositories in step. LangGraph's PostgresSaver also uses psycopg 3.
