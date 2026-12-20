@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy src
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres, POSTGRES_DB: postgres }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e ".[dev]"
+      - run: pytest -v
+
+  retrieval-eval:
+    needs: test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: edudesk, POSTGRES_PASSWORD: edudesk, POSTGRES_DB: edudesk }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U edudesk" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://edudesk:edudesk@localhost:5432/edudesk
+      # Real embeddings when the repo has an OPENAI_API_KEY secret, offline otherwise.
+      EMBEDDING_PROVIDER: ${{ secrets.OPENAI_API_KEY != '' && 'openai' || 'fake' }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      LOG_LEVEL: WARNING
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -e .
+      - run: alembic upgrade head
+      - run: edudesk tenant create --slug eval-school --name "Eval School" > /dev/null
+      - run: edudesk kb ingest --tenant eval-school
+      - name: Retrieval eval (fails the build below the quality gate)
+        shell: bash  # explicit bash => -o pipefail, so `tee` can't mask a failure
+        run: |
+          edudesk eval retrieval --tenant eval-school \
+            --mode hybrid --mode vector --mode fts \
+            --min-hit-rate 0.85 --report reports/retrieval.json | tee reports-summary.txt
+      - name: Job summary
+        if: always()
+        run: |
+          echo "### Retrieval eval (embeddings: $EMBEDDING_PROVIDER)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat reports-summary.txt >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: retrieval-report, path: reports/ }
+
+  docker:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the stack
+        run: docker compose up -d --build api
+      - name: Smoke test
+        run: |
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/healthz
+          curl -fsS http://localhost:8000/readyz
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
