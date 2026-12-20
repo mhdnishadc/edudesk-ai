@@ -17,6 +17,6 @@ Circulars are announcements with an attachment and an optional acknowledgement. 
 
 SMS messages (including login OTPs, absence alerts and fee reminders) use the school's prepaid SMS credits. The balance is shown under **Communication > SMS credits**. When credits run out, SMS stops, but app notifications and emails keep working. Admins get an alert when the balance drops below 10%. Credits can be topped up online and are available within a few minutes.
 
-## Arabic and bilingual messages
+## Regional language and bilingual messages
 
-Announcements can be written in Arabic or in two languages. Arabic SMS uses more credits per message because of the character encoding (70 characters per SMS instead of 160).
+Announcements can be written in Hindi, Malayalam, Tamil or another Indian language, or in two languages. SMS in Indian scripts uses more credits per message because of the character encoding (70 characters per SMS instead of 160).

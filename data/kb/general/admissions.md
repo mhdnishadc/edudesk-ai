@@ -7,7 +7,7 @@ language: en
 
 ## Online admission form
 
-Schools can publish an online admission form with a public link under **Admissions > Forms**. Applicants fill in student and parent details, upload documents (birth certificate, passport, Emirates ID, previous report card) and pay the registration fee online.
+Schools can publish an online admission form with a public link under **Admissions > Forms**. Applicants fill in student and parent details, upload documents (birth certificate, Aadhaar card, transfer certificate, previous report card) and pay the registration fee online.
 
 ## Tracking applications
 

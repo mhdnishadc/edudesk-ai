@@ -1,9 +1,9 @@
 ---
-title: Invoices, Receipts and VAT
+title: Invoices, Receipts and GST
 category: billing
 language: en
 ---
-# Invoices, Receipts and VAT
+# Invoices, Receipts and GST
 
 ## Downloading a receipt
 
@@ -13,10 +13,12 @@ Parents can download a PDF receipt for every successful payment from **Parent ap
 
 Receipts use the student name and parent name in the student profile at the time of payment. To fix a spelling mistake, correct the student profile and then click **Regenerate receipt**. Regenerated receipts keep the same receipt number.
 
-## VAT and tax invoices
+## Currency and GST
 
-For schools in the UAE, fees that are subject to VAT (for example transport, uniforms and some activities) show 5% VAT as a separate line. Core tuition for recognised schools is zero-rated. The school's TRN appears on the tax invoice once it is added under **Settings > School profile > Tax**.
+All fees, payments and refunds are in Indian rupees (₹, INR).
+
+Education services that a school provides to its own students are exempt from GST. This covers tuition, admission and examination fees, late fees and school-run transport for students, so these invoice lines show no GST. Items supplied by a third-party vendor, such as uniforms or books bought from a shop, may carry GST charged by that vendor. If the school is registered for GST, add its GSTIN under **Settings > School profile > Tax** and it is printed on every invoice.
 
 ## Annual fee statement
 
-Parents can download an annual fee statement for the academic year, which lists every invoice, payment, concession and refund. It is often needed for employer education allowance claims.
+Parents can download an annual fee statement for the academic year, which lists every invoice, payment, concession and refund. Parents often need it to claim the tuition fee deduction under Section 80C of the Income Tax Act or an employer education allowance.

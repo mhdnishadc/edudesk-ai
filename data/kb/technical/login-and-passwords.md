@@ -13,8 +13,8 @@ Parents and staff can reset their password from the login screen with **Forgot p
 
 Parent app login uses a one-time password (OTP) sent by SMS to the registered mobile number. If the OTP does not arrive within 2 minutes:
 
-1. Check that the mobile number in the student profile is correct, including the country code (+971 for the UAE, +91 for India).
-2. Ask the parent to check for DND or SMS blocking on their number.
+1. Check that the mobile number in the student profile is correct, including the +91 country code.
+2. Ask the parent to check for DND (Do Not Disturb) or SMS blocking on their number.
 3. Use **Send OTP by email** as a fallback.
 
 If no parent at a school receives OTPs, the school's SMS credits may be exhausted. See *SMS credits* in the communication article.

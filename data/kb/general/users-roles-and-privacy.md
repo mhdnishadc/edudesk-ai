@@ -15,7 +15,7 @@ When a staff member leaves, deactivate the user instead of deleting it. Deactiva
 
 ## Data privacy
 
-EduDesk stores school data in the region chosen at onboarding (UAE or India). Data is encrypted in transit and at rest. EduDesk staff access school data only to resolve a support ticket the school has raised, and that access is logged.
+EduDesk stores school data in India and handles personal data in line with the Digital Personal Data Protection Act, 2023 (DPDP Act). Data is encrypted in transit and at rest. EduDesk staff access school data only to resolve a support ticket the school has raised, and that access is logged.
 
 ## Data deletion requests
 
