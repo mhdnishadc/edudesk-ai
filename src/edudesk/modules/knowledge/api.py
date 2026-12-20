@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from functools import lru_cache
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from edudesk.core.config import get_settings
 from edudesk.core.db import get_db
 from edudesk.modules.knowledge.embeddings import Embedder, build_embedder
 from edudesk.modules.knowledge.ingestion import ingest_document
+from edudesk.modules.knowledge.models import KbChunk, KbDocument
 from edudesk.modules.knowledge.search import SearchMode, hybrid_search
 from edudesk.modules.tenants.deps import CurrentTenant
 
@@ -72,6 +75,35 @@ def upsert_document(
         status=result.status.value,
         chunks=result.chunks,
     )
+
+
+class DocumentSummary(BaseModel):
+    document_id: uuid.UUID
+    source_uri: str
+    title: str
+    chunks: int
+    updated_at: datetime
+
+
+@router.get("/documents", response_model=list[DocumentSummary])
+def list_documents(tenant: CurrentTenant, db: Session = Depends(get_db)) -> list[DocumentSummary]:
+    rows = db.execute(
+        select(KbDocument, func.count(KbChunk.id))
+        .outerjoin(KbChunk, KbChunk.document_id == KbDocument.id)
+        .where(KbDocument.tenant_id == tenant.tenant_id)
+        .group_by(KbDocument.id)
+        .order_by(KbDocument.source_uri)
+    ).all()
+    return [
+        DocumentSummary(
+            document_id=d.id,
+            source_uri=d.source_uri,
+            title=d.title,
+            chunks=n,
+            updated_at=d.updated_at,
+        )
+        for d, n in rows
+    ]
 
 
 @router.get("/search", response_model=list[HitOut])
