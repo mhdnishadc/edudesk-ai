@@ -366,28 +366,35 @@ def demo_seed(
 ) -> None:
     """Seed demo school records (and sample tickets) for a tenant. Idempotent."""
     from edudesk.modules.school.seed import seed_demo_school
-    from edudesk.modules.tickets import service as ticket_service
 
     with session_scope() as s:
         ctx = _resolve_tenant(s, tenant)
         n = seed_demo_school(s, ctx)
         typer.echo(f"seeded {n} students" if n else "school records already present")
         if tickets:
-            created = 0
-            for subject, body, email, channel in DEMO_TICKETS:
-                r = ticket_service.create_ticket(
-                    s,
-                    ctx,
-                    ticket_service.NewTicket(
-                        subject=subject,
-                        body=body,
-                        requester_email=email,
-                        channel=channel,
-                        idempotency_key=f"demo:{subject}",
-                    ),
-                )
-                created += r.created
+            created = _submit_demo_tickets(s, ctx)
             typer.echo(f"submitted {created} demo tickets (run a worker to process them)")
+
+
+def _submit_demo_tickets(session: Session, ctx: TenantContext) -> int:
+    """Idempotent: a ticket that was already submitted is not submitted again."""
+    from edudesk.modules.tickets import service as ticket_service
+
+    created = 0
+    for subject, body, email, channel in DEMO_TICKETS:
+        r = ticket_service.create_ticket(
+            session,
+            ctx,
+            ticket_service.NewTicket(
+                subject=subject,
+                body=body,
+                requester_email=email,
+                channel=channel,
+                idempotency_key=f"demo:{subject}",
+            ),
+        )
+        created += r.created
+    return created
 
 
 # --- dev -------------------------------------------------------------------------------
@@ -424,6 +431,7 @@ def dev_db() -> None:
 def dev_up(
     port: int = 8000,
     concurrency: int = 2,
+    demo_tickets: Annotated[bool, typer.Option(help="Submit sample tickets")] = True,
 ) -> None:
     """One command for local development: embedded Postgres, migrations, demo tenant
     with knowledge base and school records, then the API and a worker in one process.
@@ -472,6 +480,8 @@ def dev_up(
             overlap_tokens=settings.chunk_overlap_tokens,
         )
         seed_demo_school(s, ctx)
+        if demo_tickets:
+            _submit_demo_tickets(s, ctx)
 
     register_handlers()
     w = Worker(
