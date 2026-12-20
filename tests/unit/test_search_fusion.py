@@ -36,5 +36,6 @@ def test_tsquery_strips_operators_and_dedupes() -> None:
 
 
 def test_tsquery_unicode_and_empty() -> None:
-    assert build_or_tsquery("الرسوم لا تظهر") == "الرسوم | لا | تظهر"
+    assert build_or_tsquery("कट गई फीस") == "कट | गई | फीस"
+    assert build_or_tsquery("கட்டணம் செலுத்தினேன்") == "கட்டணம் | செலுத்தினேன்"
     assert build_or_tsquery("?? !! a") is None

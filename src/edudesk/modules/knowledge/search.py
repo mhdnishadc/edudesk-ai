@@ -10,7 +10,6 @@ incomparable scores (cosine distance against ts_rank).
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass
@@ -20,11 +19,12 @@ from typing import Protocol
 from sqlalchemy import func, literal_column, select
 from sqlalchemy.orm import Session
 
+from edudesk.core.text import WORD_RE
 from edudesk.modules.knowledge.embeddings import Embedder
 from edudesk.modules.knowledge.models import FTS_CONFIG, KbChunk, KbDocument
 from edudesk.modules.tenants.service import TenantContext
 
-_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_TOKEN_RE = WORD_RE
 _MAX_QUERY_TERMS = 64
 
 
